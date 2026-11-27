@@ -206,3 +206,55 @@ export async function fetchTopStations(
     fromFallback: true,
   };
 }
+
+export async function fetchLocalStations(
+  countryCode: string,
+  city = '',
+  band: BandId = 'FM1',
+  limit = 18,
+): Promise<{ stations: RadioStation[]; fromFallback: boolean }> {
+  const cc = countryCode.trim().toUpperCase();
+  const cityLower = city.trim().toLowerCase();
+
+  try {
+    const params = new URLSearchParams({
+      countrycode: cc,
+      limit: String(Math.max(limit, 24)),
+      is_https: 'true',
+      hidebroken: 'true',
+      order: 'clickcount',
+      reverse: 'true',
+    });
+    const raw = await fetchFromMirrors(`/json/stations/search?${params.toString()}`);
+    const normalized = normalizeStations(raw);
+
+    if (normalized.length > 0) {
+      if (cityLower) {
+        normalized.sort((a, b) => {
+          const aMatch =
+            a.name.toLowerCase().includes(cityLower) ||
+            a.tags.some((t) => t.toLowerCase().includes(cityLower))
+              ? 1
+              : 0;
+          const bMatch =
+            b.name.toLowerCase().includes(cityLower) ||
+            b.tags.some((t) => t.toLowerCase().includes(cityLower))
+              ? 1
+              : 0;
+          return bMatch - aMatch;
+        });
+      }
+      return {
+        stations: assignStationsToDial(normalized.slice(0, limit), band),
+        fromFallback: false,
+      };
+    }
+  } catch {
+    // Fallback handled below
+  }
+
+  return {
+    stations: CURATED_BAND_STATIONS[band],
+    fromFallback: true,
+  };
+}

@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CURATED_BAND_STATIONS } from '../data/curatedStations';
+import { detectUserLocation, type DetectedLocation } from '../services/locationService';
 import { initNativeShell, triggerHaptic } from '../services/nativeBridge';
+import { fetchLocalStations } from '../services/radioApi';
 import { soundEffects } from '../services/soundEffects';
 import { loadRadioState, saveRadioState } from '../services/storage';
 import { streamPlayer, type StreamStatus } from '../services/streamPlayer';
@@ -52,6 +54,8 @@ export const CarRadioUnit: React.FC = () => {
   const [streamMessage, setStreamMessage] = useState<string | undefined>(undefined);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [detectedLocation, setDetectedLocation] = useState<DetectedLocation | null>(null);
+  const [localMode, setLocalMode] = useState(false);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -92,6 +96,30 @@ export const CarRadioUnit: React.FC = () => {
 
   useEffect(() => {
     void initNativeShell();
+  }, []);
+
+  // Auto-detect user's city/country and load local stations onto FM1
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const loc = await detectUserLocation();
+      if (cancelled) return;
+      setDetectedLocation(loc);
+
+      const res = await fetchLocalStations(loc.countryCode, loc.city, 'FM1', 12);
+      if (cancelled || res.fromFallback || res.stations.length === 0) return;
+
+      setBandStations((prev) => ({ ...prev, FM1: res.stations }));
+      setPresets((prev) => ({
+        ...prev,
+        FM1: Array.from({ length: 6 }, (_, i) => res.stations[i] ?? null),
+      }));
+      setFrequencies((prev) => ({ ...prev, FM1: res.stations[0].assignedFreq }));
+      setLocalMode(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Capture PWA install prompt if browser offers it
@@ -352,6 +380,44 @@ export const CarRadioUnit: React.FC = () => {
     [band, setBandFrequency, showToast],
   );
 
+  const handleToggleLocal = useCallback(async () => {
+    soundEffects.unlock();
+    soundEffects.playMechanicalButton(true);
+    triggerHaptic(true);
+
+    if (localMode) {
+      setLocalMode(false);
+      setBandStations((prev) => ({ ...prev, FM1: [...CURATED_BAND_STATIONS.FM1] }));
+      setPresets((prev) => ({
+        ...prev,
+        FM1: Array.from({ length: 6 }, (_, i) => CURATED_BAND_STATIONS.FM1[i] ?? null),
+      }));
+      setBand('FM1');
+      setBandFrequency('FM1', CURATED_BAND_STATIONS.FM1[0].assignedFreq);
+      showToast('CURATED CLASSIC LINEUP');
+      return;
+    }
+
+    showToast('DETECTING LOCAL CITY...');
+    const loc = await detectUserLocation();
+    setDetectedLocation(loc);
+    const res = await fetchLocalStations(loc.countryCode, loc.city, 'FM1', 12);
+    if (!res.fromFallback && res.stations.length > 0) {
+      setLocalMode(true);
+      setBandStations((prev) => ({ ...prev, FM1: res.stations }));
+      setPresets((prev) => ({
+        ...prev,
+        FM1: Array.from({ length: 6 }, (_, i) => res.stations[i] ?? null),
+      }));
+      setBand('FM1');
+      setBandFrequency('FM1', res.stations[0].assignedFreq);
+      setPowered(true);
+      showToast(`LOCAL FM: ${loc.city.toUpperCase()}, ${loc.countryCode}`);
+    } else {
+      showToast(`NO LOCAL HTTPS STREAMS FOR ${loc.city.toUpperCase()}`);
+    }
+  }, [localMode, setBandFrequency, showToast]);
+
   // Desktop keyboard shortcuts (ignored when typing in search input)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -397,6 +463,11 @@ export const CarRadioUnit: React.FC = () => {
         <div className="brand-badge">
           <span className="brand-chrome-mark">CHROMEDIAL</span>
           <span className="brand-model">DELUXE AUTO STEREO · MODEL CD-74</span>
+          {detectedLocation && (
+            <span className="location-pill" data-testid="location-pill" title="Auto-detected city">
+              📍 {detectedLocation.city.toUpperCase()}, {detectedLocation.countryCode}
+            </span>
+          )}
         </div>
 
         <div className="dash-header-tools">
@@ -489,6 +560,8 @@ export const CarRadioUnit: React.FC = () => {
               staticEnabled={staticEnabled}
               loudness={loudness}
               muted={muted}
+              localActive={localMode}
+              localLabel={detectedLocation ? `${detectedLocation.city}, ${detectedLocation.countryCode}` : 'Auto'}
               gloveboxOpen={gloveboxOpen}
               stationCount={currentStations.length}
               onCycleBand={handleCycleBand}
@@ -514,6 +587,7 @@ export const CarRadioUnit: React.FC = () => {
                 soundEffects.playMechanicalButton(false);
                 setMuted((m) => !m);
               }}
+              onToggleLocal={() => void handleToggleLocal()}
               onToggleGlovebox={() => {
                 soundEffects.unlock();
                 soundEffects.playMechanicalButton(false);
@@ -555,6 +629,7 @@ export const CarRadioUnit: React.FC = () => {
         activeBand={band}
         bandStations={currentStations}
         lockedStationId={powered && lock.station ? lock.station.id : null}
+        detectedLocation={detectedLocation}
         onTuneStation={handleTuneGloveboxStation}
         onAssignPreset={handleAssignGloveboxPreset}
         onClose={() => setGloveboxOpen(false)}

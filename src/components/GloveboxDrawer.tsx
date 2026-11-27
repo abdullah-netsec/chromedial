@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { CURATED_BAND_STATIONS } from '../data/curatedStations';
-import { fetchStationsByTag, searchStations } from '../services/radioApi';
+import type { DetectedLocation } from '../services/locationService';
+import { fetchLocalStations, fetchStationsByTag, searchStations } from '../services/radioApi';
 import type { BandId, RadioStation } from '../types/radio';
 import { formatFrequency } from '../utils/dialMath';
 
@@ -9,6 +10,7 @@ interface GloveboxDrawerProps {
   activeBand: BandId;
   bandStations: RadioStation[];
   lockedStationId: string | null;
+  detectedLocation: DetectedLocation | null;
   onTuneStation: (station: RadioStation) => void;
   onAssignPreset: (station: RadioStation, slotIndex: number) => void;
   onClose: () => void;
@@ -31,6 +33,7 @@ export const GloveboxDrawer: React.FC<GloveboxDrawerProps> = ({
   activeBand,
   bandStations,
   lockedStationId,
+  detectedLocation,
   onTuneStation,
   onAssignPreset,
   onClose,
@@ -44,6 +47,17 @@ export const GloveboxDrawer: React.FC<GloveboxDrawerProps> = ({
   if (!open) return null;
 
   const displayList = activeChip === 'curated' && !query.trim() ? bandStations : results;
+
+  const handleLocalChip = async () => {
+    setActiveChip('local');
+    setLoading(true);
+    const cc = detectedLocation?.countryCode || 'US';
+    const city = detectedLocation?.city || '';
+    const res = await fetchLocalStations(cc, city, activeBand, 24);
+    setResults(res.stations);
+    setFromFallback(res.fromFallback);
+    setLoading(false);
+  };
 
   const handleChipClick = async (chipId: string, tag: string) => {
     setActiveChip(chipId);
@@ -105,6 +119,15 @@ export const GloveboxDrawer: React.FC<GloveboxDrawerProps> = ({
       </form>
 
       <div className="glovebox-chips" role="tablist" aria-label="Radio Genres">
+        {detectedLocation && (
+          <button
+            type="button"
+            className={`genre-chip ${activeChip === 'local' ? 'is-selected' : ''}`}
+            onClick={() => void handleLocalChip()}
+          >
+            📍 Local ({detectedLocation.city})
+          </button>
+        )}
         {GENRE_CHIPS.map((chip) => (
           <button
             key={chip.id}

@@ -8,6 +8,8 @@ interface DeckTransportControlsProps {
   staticEnabled: boolean;
   loudness: boolean;
   muted: boolean;
+  localActive: boolean;
+  localLabel: string;
   gloveboxOpen: boolean;
   stationCount: number;
   onCycleBand: () => void;
@@ -16,6 +18,7 @@ interface DeckTransportControlsProps {
   onToggleStatic: () => void;
   onToggleLoudness: () => void;
   onToggleMute: () => void;
+  onToggleLocal: () => void;
   onToggleGlovebox: () => void;
 }
 
@@ -26,6 +29,8 @@ export const DeckTransportControls: React.FC<DeckTransportControlsProps> = ({
   staticEnabled,
   loudness,
   muted,
+  localActive,
+  localLabel,
   gloveboxOpen,
   stationCount,
   onCycleBand,
@@ -34,6 +39,7 @@ export const DeckTransportControls: React.FC<DeckTransportControlsProps> = ({
   onToggleStatic,
   onToggleLoudness,
   onToggleMute,
+  onToggleLocal,
   onToggleGlovebox,
 }) => {
   return (
@@ -112,6 +118,17 @@ export const DeckTransportControls: React.FC<DeckTransportControlsProps> = ({
         title="Mute audio"
       >
         MUTE
+      </button>
+
+      <button
+        type="button"
+        className={`rocker-btn ${localActive ? 'is-engaged' : ''}`}
+        onClick={onToggleLocal}
+        aria-pressed={localActive}
+        data-testid="local-btn"
+        title={`Auto-detect local city radio (${localLabel})`}
+      >
+        LOCAL
       </button>
 
       <button

@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CarRadioUnit } from '../components/CarRadioUnit';
 import { CURATED_BAND_STATIONS } from '../data/curatedStations';
-import { fetchStationsByTag, searchStations } from '../services/radioApi';
+import { detectUserLocation } from '../services/locationService';
+import { fetchLocalStations, fetchStationsByTag, searchStations } from '../services/radioApi';
 import {
   findLockedStation,
   findNextStation,
@@ -79,6 +80,29 @@ describe('Radio Browser API graceful fallback', () => {
     const tagResult = await fetchStationsByTag('ambient', 10, 'FM1');
     expect(tagResult.fromFallback).toBe(true);
     expect(tagResult.stations.length).toBeGreaterThan(0);
+
+    const loc = await detectUserLocation();
+    expect(loc.source).toBe('timezone');
+    expect(loc.countryCode.length).toBe(2);
+
+    const localFallback = await fetchLocalStations(loc.countryCode, loc.city, 'FM1');
+    expect(localFallback.fromFallback).toBe(true);
+    expect(localFallback.stations.length).toBeGreaterThan(0);
+  });
+
+  it('auto-detects city/country from IP endpoint when online', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ success: true, city: 'Riyadh', country_code: 'SA', country: 'Saudi Arabia' }),
+    }) as unknown as typeof fetch;
+
+    const loc = await detectUserLocation();
+    expect(loc).toEqual({
+      city: 'Riyadh',
+      countryCode: 'SA',
+      countryName: 'Saudi Arabia',
+      source: 'ip',
+    });
   });
 });
 
